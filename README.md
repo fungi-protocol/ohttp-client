@@ -8,13 +8,14 @@ construction and parsing, request encapsulation / response decapsulation, and
 [key config parsing (RFC 9540)](https://www.rfc-editor.org/rfc/rfc9540), so you
 can tunnel requests through a relay to a gateway without exposing them to either.
 
-The client uses whichever KEM a gateway advertises, so it works with every KEM
-[`ohttp`](https://crates.io/crates/ohttp) implements: DHKEM(X25519, HKDF-SHA256),
-DHKEM(P-256, HKDF-SHA256), and X-Wing (ML-KEM-768 + X25519).
+By default the only accepted gateway key config is the
+post-quantum X-Wing KEM (ML-KEM-768 + X25519). The `dangerous_use_non_xwing`
+feature also accepts the other KEMs. However, we advise against using them due to
+recent [security advisories](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
 
 The experimental `secp256k1` feature adds DHKEM(secp256k1, HKDF-SHA256) via
 [`bitcoin-ohttp`](https://crates.io/crates/bitcoin-ohttp), alongside the KEMs
-above. Each key config is handled by the backend that supports its KEM.
+above. It is not post-quantum, so it also needs `dangerous_use_non_xwing`.
 
 ## Sans-IO by default
 
@@ -41,6 +42,9 @@ let response = ctx.decapsulate(&outer_response_body)?;
 This keeps the crate portable. It works anywhere, including in the browser.
 
 ## Feature flags
+
+- **`dangerous_use_non_xwing`**: accept key configs whose KEM is not X-Wing.
+  Those KEMs are not post-quantum secure.
 
 - **`bitreq`**: opt into doing the IO for you via
   [`bitreq`](https://crates.io/crates/bitreq). `OhttpClient::from_gateway`

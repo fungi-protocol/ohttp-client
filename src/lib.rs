@@ -114,10 +114,21 @@ impl KeyConfig {
             KeyConfigInner::Secp256k1(config) => config.encode()?,
         })
     }
+
+    /// Whether the config's KEM is X-Wing. The KEM id is private in both
+    /// backends, so this reads it from the encoding: key_id | kem_id | ...
+    fn is_xwing(&self) -> bool {
+        let xwing = u16::from(ohttp::hpke::Kem::XWing).to_be_bytes();
+        self.encode()
+            .is_ok_and(|enc| enc.get(1..3) == Some(xwing.as_slice()))
+    }
 }
 
 /// Parse an `application/ohttp-keys` body (RFC 9540) and return the first
 /// config this build can use.
+///
+/// Only X-Wing (post-quantum) configs are accepted unless the
+/// `dangerous_use_non_xwing` feature is on.
 pub fn parse_key_config(bytes: &[u8]) -> Result<KeyConfig, Error> {
     init();
     let mut configs = Vec::new();
@@ -134,7 +145,7 @@ pub fn parse_key_config(bytes: &[u8]) -> Result<KeyConfig, Error> {
     }
     configs
         .into_iter()
-        .find(has_usable_suite)
+        .find(|config| has_usable_suite(config) && kem_allowed(config))
         .ok_or(Error::NoKeyConfig)
 }
 
@@ -146,6 +157,10 @@ pub fn parse_key_config(bytes: &[u8]) -> Result<KeyConfig, Error> {
 /// non-empty one ends in a nonzero AEAD id.
 fn has_usable_suite(config: &KeyConfig) -> bool {
     config.encode().is_ok_and(|enc| !enc.ends_with(&[0, 0]))
+}
+
+fn kem_allowed(config: &KeyConfig) -> bool {
+    cfg!(feature = "dangerous_use_non_xwing") || config.is_xwing()
 }
 
 fn init() {
@@ -415,7 +430,7 @@ mod tests {
     const SUPPORTED_KEMS: [Kem; 3] = [Kem::X25519Sha256, Kem::P256Sha256, Kem::XWing];
 
     fn test_key_config() -> KeyConfig {
-        key_config_with_kem(Kem::X25519Sha256)
+        key_config_with_kem(Kem::XWing)
     }
 
     fn key_config_with_kem(kem: Kem) -> KeyConfig {
@@ -577,13 +592,34 @@ mod tests {
     }
 
     #[test]
-    fn parse_key_config_accepts_every_supported_kem() {
+    fn parse_key_config_accepts_xwing_or_every_kem_when_dangerous() {
         for kem in SUPPORTED_KEMS {
             let config = key_config_with_kem(kem);
             let encoded = KeyConfig::encode_list(&[&config]).unwrap();
-            let parsed = parse_key_config(&encoded).unwrap();
-            assert_eq!(parsed.encode().unwrap(), config.encode().unwrap());
+            if kem == Kem::XWing || cfg!(feature = "dangerous_use_non_xwing") {
+                let parsed = parse_key_config(&encoded).unwrap();
+                assert_eq!(parsed.encode().unwrap(), config.encode().unwrap());
+            } else {
+                assert!(matches!(
+                    parse_key_config(&encoded),
+                    Err(Error::NoKeyConfig)
+                ));
+            }
         }
+    }
+
+    #[test]
+    fn parse_key_config_prefers_xwing_unless_dangerous() {
+        let x25519 = key_config_with_kem(Kem::X25519Sha256);
+        let xwing = key_config_with_kem(Kem::XWing);
+        let encoded = KeyConfig::encode_list(&[&x25519, &xwing]).unwrap();
+        let expected = if cfg!(feature = "dangerous_use_non_xwing") {
+            &x25519
+        } else {
+            &xwing
+        };
+        let parsed = parse_key_config(&encoded).unwrap();
+        assert_eq!(parsed.encode().unwrap(), expected.encode().unwrap());
     }
 
     #[test]
@@ -609,7 +645,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "secp256k1")]
+    #[cfg(all(feature = "secp256k1", feature = "dangerous_use_non_xwing"))]
     #[test]
     fn round_trips_with_secp256k1() {
         use bitcoin_ohttp::hpke::{Aead, Kdf, Kem};

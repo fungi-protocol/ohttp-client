@@ -33,6 +33,8 @@ harness = ["bitreq"]
 # Experimental: also accept DHKEM(secp256k1, HKDF-SHA256) key configs, via
 # `bitcoin-ohttp`.
 secp256k1 = ["dep:bitcoin-ohttp"]
+# Accept key configs whose KEM is not post-quantum X-Wing. Off by default.
+dangerous_use_non_xwing = []
 
 [dependencies]
 bhttp = "0.7.2"

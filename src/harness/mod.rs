@@ -49,7 +49,7 @@ impl TestHarness {
         // Gateway.
         let key_config = ohttp::KeyConfig::new(
             1,
-            ohttp::hpke::Kem::X25519Sha256,
+            ohttp::hpke::Kem::XWing,
             vec![ohttp::SymmetricSuite::new(
                 ohttp::hpke::Kdf::HkdfSha256,
                 ohttp::hpke::Aead::ChaCha20Poly1305,
