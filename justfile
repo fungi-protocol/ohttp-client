@@ -18,8 +18,9 @@ lint:
 
 clippy: lint
 
-# Run tests across all features.
+# Run tests with default features (X-Wing only) and across all features.
 test:
+    cargo test
     cargo test --all-features
 
 # Verify the crate (including wasm-bindgen exports) builds for browsers.
